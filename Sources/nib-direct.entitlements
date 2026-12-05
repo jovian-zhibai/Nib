@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Direct/DMG builds are not App Sandboxed: the app opens and writes to
+         arbitrary folders (file browser, notes, pasted images next to files),
+         which App Sandbox would block outside the sidebar's scoped folder.
+         Hardened Runtime stays on, so JavaScriptCore (marked.js / highlight.js
+         in the markdown preview) needs the JIT entitlement. `allow-jit` is the
+         narrower, current replacement for allow-unsigned-executable-memory. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+</dict>
+</plist>

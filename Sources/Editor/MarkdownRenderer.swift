@@ -1,0 +1,348 @@
+import AppKit
+import JavaScriptCore
+
+class MarkdownRenderer {
+    static let shared = MarkdownRenderer()
+
+    private var context: JSContext?
+    private var didLoad = false
+
+    private static let appBundle: Bundle = {
+        #if SWIFT_PACKAGE
+        return Bundle.module
+        #else
+        return Bundle.main
+        #endif
+    }()
+
+    init() {}
+
+    private func ensureLoaded() -> JSContext? {
+        if didLoad { return context }
+        didLoad = true
+
+        guard let ctx = JSContext() else { return nil }
+
+        // Load marked.min.js
+        guard let markedPath = Self.appBundle.path(forResource: "marked.min", ofType: "js"),
+              let markedSrc = try? String(contentsOfFile: markedPath) else { return nil }
+        ctx.evaluateScript(markedSrc)
+
+        // Register ==highlight== extension for <mark> tags
+        ctx.evaluateScript("""
+        marked.use({ extensions: [{
+            name: 'highlight',
+            level: 'inline',
+            start: function(src) { return src.indexOf('=='); },
+            tokenizer: function(src) {
+                var match = src.match(/^==([^=](?:[^=]|=[^=])*?)==/);
+                if (match) {
+                    var token = { type: 'highlight', raw: match[0], text: match[1], tokens: [] };
+                    this.lexer.inline(token.text, token.tokens);
+                    return token;
+                }
+            },
+            renderer: function(token) {
+                return '<mark>' + this.parser.parseInline(token.tokens) + '</mark>';
+            }
+        }]});
+        """)
+
+        // Load highlight.min.js for code block highlighting
+        if let hljsPath = Self.appBundle.path(forResource: "highlight.min", ofType: "js"),
+           let hljsSrc = try? String(contentsOfFile: hljsPath) {
+            ctx.evaluateScript(hljsSrc)
+        }
+
+        context = ctx
+        return ctx
+    }
+
+    func render(markdown: String, theme: EditorTheme) -> String {
+        guard let ctx = ensureLoaded() else {
+            return wrapHTML(body: "<p>Failed to load markdown renderer</p>", syntaxCSS: "", theme: theme)
+        }
+
+        // Front matter is stripped before parsing, but the anchors we stamp into
+        // the HTML must be offsets into the *original* buffer, otherwise the
+        // editor and the preview disagree by however long the front matter was.
+        let source = stripFrontmatter(markdown)
+        let frontMatterOffset = markdown.utf16.count - source.utf16.count
+
+        // Escape markdown for JavaScript string
+        let escaped = Self.escapeForJavaScript(source)
+
+        let result = ctx.evaluateScript("marked.parse(`\(escaped)`)")
+        let html = result?.toString() ?? ""
+
+        // Load the current syntax CSS for code blocks
+        let syntaxCSS = loadSyntaxCSS(isDark: theme.isDark)
+
+        // Apply highlight.js to code blocks client-side via post-processing
+        let highlightedHTML = highlightCodeBlocks(html: html, ctx: ctx)
+
+        let anchors = sourceAnchors(for: source, ctx: ctx, baseOffset: frontMatterOffset)
+
+        // Stamp every top-level block with `data-src` (character offset in the
+        // document) and give headings a sequential id so the outline panel can
+        // scroll the rendered preview to the matching heading.
+        let body = MarkdownHTMLDecorator.decorate(html: highlightedHTML, anchors: anchors)
+
+        return wrapHTML(body: body, syntaxCSS: syntaxCSS, theme: theme)
+    }
+
+    /// Character offsets of every top-level block, in document order.
+    ///
+    /// The preview stamps these into `data-src` when it renders. After the user
+    /// edits the rendered document, the DOM no longer matches the old offsets,
+    /// so the page re-stamps them from this list instead of waiting for a full
+    /// re-render.
+    func sourceOffsets(markdown: String) -> [Int] {
+        guard let ctx = ensureLoaded() else { return [] }
+        let source = stripFrontmatter(markdown)
+        let frontMatterOffset = markdown.utf16.count - source.utf16.count
+        return sourceAnchors(for: source, ctx: ctx, baseOffset: frontMatterOffset).map(\.offset)
+    }
+
+    static func escapeForJavaScript(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "`", with: "\\`")
+            .replacingOccurrences(of: "$", with: "\\$")
+    }
+
+    /// Asks marked's own lexer where every top-level block starts.
+    ///
+    /// Using the lexer instead of a hand-written scanner is what keeps the
+    /// offsets honest: they are produced by the same code that produces the
+    /// HTML, so lists, tables, setext headings and fenced code all line up.
+    private func sourceAnchors(for source: String, ctx: JSContext, baseOffset: Int) -> [MarkdownHTMLDecorator.BlockAnchor] {
+        let escaped = Self.escapeForJavaScript(source)
+        let script = """
+        JSON.stringify((function(){
+            var out = [];
+            var pos = 0;
+            var tokens = marked.lexer(`\(escaped)`);
+            for (var i = 0; i < tokens.length; i++) {
+                var t = tokens[i];
+                if (t.type !== 'space' && t.type !== 'def') out.push([pos, t.type]);
+                pos += t.raw.length;
+            }
+            return out;
+        })())
+        """
+
+        guard let json = ctx.evaluateScript(script)?.toString(),
+              let data = json.data(using: .utf8),
+              let raw = try? JSONSerialization.jsonObject(with: data) as? [[Any]]
+        else { return [] }
+
+        return raw.compactMap { pair in
+            guard pair.count == 2,
+                  let offset = (pair[0] as? NSNumber)?.intValue,
+                  let kind = pair[1] as? String
+            else { return nil }
+            return MarkdownHTMLDecorator.BlockAnchor(offset: offset + baseOffset, kind: kind)
+        }
+    }
+
+    private func highlightCodeBlocks(html: String, ctx: JSContext) -> String {
+        // Use JS to parse and highlight code blocks
+        let escaped = Self.escapeForJavaScript(html)
+
+        let script = """
+        (function() {
+            var div = `\(escaped)`;
+            // Match <code class="language-xxx">...</code> blocks
+            return div.replace(/<code class="language-([^"]+)">([\\s\\S]*?)<\\/code>/g, function(match, lang, code) {
+                // Decode HTML entities for highlight.js input
+                var decoded = code.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+                try {
+                    if (typeof hljs !== 'undefined' && hljs.getLanguage(lang)) {
+                        var result = hljs.highlight(decoded, {language: lang, ignoreIllegals: true});
+                        return '<code class="hljs language-' + lang + '">' + result.value + '</code>';
+                    }
+                } catch(e) {}
+                return '<code class="hljs language-' + lang + '">' + code + '</code>';
+            });
+        })()
+        """
+
+        let result = ctx.evaluateScript(script)
+        return result?.toString() ?? html
+    }
+
+    private func loadSyntaxCSS(isDark: Bool) -> String {
+        let themeId = SettingsStore.shared.syntaxTheme
+        let cssName = SyntaxThemeRegistry.cssResource(for: themeId, isDark: isDark)
+        guard let url = Self.appBundle.url(forResource: cssName, withExtension: "css"),
+              let css = try? String(contentsOf: url) else { return "" }
+        return css
+    }
+
+    private func wrapHTML(body: String, syntaxCSS: String, theme: EditorTheme) -> String {
+        let bg = hexString(theme.background)
+        let fg = hexString(theme.foreground)
+        let linkColor = hexString(theme.linkColor)
+        let codeBg = theme.isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)"
+        let borderColor = theme.isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.1)"
+
+        return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+        \(syntaxCSS)
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+            font-size: 14px;
+            line-height: 1.6;
+            color: \(fg);
+            background: \(bg);
+            padding: 16px 24px;
+            margin: 0;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Editable preview: no focus ring on the whole document, and only the
+           caret distinguishes editing from reading. */
+        html.nib-editing body:focus { outline: none; }
+        html.nib-editing body { caret-color: \(fg); }
+
+        h1, h2, h3, h4, h5, h6 {
+            margin-top: 1.4em;
+            margin-bottom: 0.6em;
+            font-weight: 600;
+            line-height: 1.25;
+        }
+        h1 { font-size: 1.8em; border-bottom: 1px solid \(borderColor); padding-bottom: 0.3em; }
+        h2 { font-size: 1.5em; border-bottom: 1px solid \(borderColor); padding-bottom: 0.3em; }
+        h3 { font-size: 1.25em; }
+        h1:first-child, h2:first-child, h3:first-child { margin-top: 0; }
+
+        p { margin: 0.8em 0; }
+
+        a { color: \(linkColor); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+
+        code {
+            font-family: ui-monospace, "SF Mono", Menlo, monospace;
+            font-size: 0.9em;
+            background: \(codeBg);
+            padding: 0.2em 0.4em;
+            border-radius: 4px;
+        }
+
+        pre {
+            background: \(codeBg);
+            border-radius: 6px;
+            padding: 12px 16px;
+            overflow-x: auto;
+            margin: 1em 0;
+        }
+        pre code {
+            background: none;
+            padding: 0;
+            font-size: 0.85em;
+            line-height: 1.5;
+        }
+
+        /* Override highlight.js block styling to match our container */
+        pre code.hljs {
+            background: none;
+            padding: 0;
+        }
+
+        blockquote {
+            border-left: 3px solid \(borderColor);
+            margin: 1em 0;
+            padding: 0.5em 1em;
+            color: \(fg);
+            opacity: 0.8;
+        }
+
+        img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 4px;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 1em 0;
+        }
+        th, td {
+            border: 1px solid \(borderColor);
+            padding: 8px 12px;
+            text-align: left;
+        }
+        th { font-weight: 600; }
+
+        hr {
+            border: none;
+            border-top: 1px solid \(borderColor);
+            margin: 1.5em 0;
+        }
+
+        ul, ol { padding-left: 2em; margin: 0.5em 0; }
+        li { margin: 0.3em 0; }
+
+        mark {
+            background: rgba(255, 230, 0, 0.35);
+            color: inherit;
+            padding: 0.1em 0.2em;
+            border-radius: 2px;
+        }
+
+        /* Checklist styling */
+        ul li input[type="checkbox"] {
+            margin-right: 0.4em;
+        }
+        </style>
+        </head>
+        <body>
+        \(body)
+        </body>
+        </html>
+        """
+    }
+
+    func stripFrontmatter(_ markdown: String) -> String {
+        // `---\n` is four characters, `---\r\n` is five: the offset has to
+        // follow the line ending or a CRLF file loses one character of the
+        // first front matter line and the closing delimiter is never found.
+        let usesCRLF = markdown.hasPrefix("---\r\n")
+        let usesLF = markdown.hasPrefix("---\n")
+        guard usesCRLF || usesLF else { return markdown }
+
+        let newline = usesCRLF ? "\r\n" : "\n"
+        let openLength = 3 + newline.count
+        guard markdown.count > openLength else { return markdown }
+
+        let searchStart = markdown.index(markdown.startIndex, offsetBy: openLength)
+        let rest = markdown[searchStart...]
+
+        if let closingRange = rest.range(of: newline + "---" + newline) {
+            return String(rest[closingRange.upperBound...])
+        }
+        // Frontmatter at end of file (no trailing content)
+        if rest.hasSuffix(newline + "---") {
+            return ""
+        }
+        return markdown
+    }
+
+    private func hexString(_ color: NSColor) -> String {
+        guard let srgb = color.usingColorSpace(.sRGB) else { return "#808080" }
+        let r = Int(round(srgb.redComponent * 255))
+        let g = Int(round(srgb.greenComponent * 255))
+        let b = Int(round(srgb.blueComponent * 255))
+        return String(format: "#%02x%02x%02x", r, g, b)
+    }
+}
