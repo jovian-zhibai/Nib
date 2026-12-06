@@ -640,6 +640,15 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
         // The pane focus may still be moving from the old pane to the new one,
         // so refresh now and once more after AppKit finishes the switch.
         NotificationCenter.default.post(name: Self.textContentChanged, object: nil)
+
+        // A tab that was hidden when the theme changed skipped its highlight
+        // pass; showing it is the moment to catch up. The call is a no-op when
+        // nothing changed, so this costs nothing on an ordinary tab switch.
+        if let focused = controller.focusedPaneId,
+           let selected = controller.selectedTab(inPane: focused) {
+            highlighterForTab(selected.id)?.scheduleHighlightIfNeeded()
+        }
+
         NotificationCenter.default.post(name: Self.activeTabChanged, object: nil)
 
         DispatchQueue.main.async { [weak self] in
@@ -1428,7 +1437,8 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
             state.highlightCoordinator.font = font
             // Not free to skip: the highlight pass is what re-applies list
             // markers, link colouring and letter spacing.
-            state.highlightCoordinator.updateTheme(immediatePaint: visibleTabs.contains(bonsplitID))
+            let isVisible = visibleTabs.contains(bonsplitID)
+            state.highlightCoordinator.updateTheme(immediatePaint: isVisible, rehighlightNow: isVisible)
             EditorStateFactory.applySpellChecking(textView: state.textView, language: state.highlightCoordinator.language, settings: settings)
 
             EditorStateFactory.applyTheme(textView: state.textView, gutter: state.gutterView, coordinator: state.highlightCoordinator)

@@ -169,6 +169,31 @@ struct MarkdownPreviewView: NSViewRepresentable {
             return
         }
 
+        // A theme switch rewrites the stylesheet and leaves the body alone. Swap
+        // the stylesheet in place: reloading the page costs the web process a
+        // full re-parse and layout of the document — about a second on a long
+        // file — and flashes white, for a change that only moves colours.
+        if context.coordinator.isLoaded,
+           let oldBody = Self.body(of: context.coordinator.lastHTML),
+           let newBody = Self.body(of: html),
+           oldBody == newBody,
+           let style = MarkdownRenderer.styleSheet(in: html),
+           let oldStyle = MarkdownRenderer.styleSheet(in: context.coordinator.lastHTML),
+           style != oldStyle,
+           let styleLiteral = Self.javaScriptString(style) {
+            context.coordinator.lastHTML = html
+            context.coordinator.lastHead = head
+            webView.evaluateJavaScript("""
+            (function(){
+                var sheet = document.getElementById('nib-preview-style');
+                if (!sheet) { return false; }
+                sheet.textContent = \(styleLiteral);
+                return true;
+            })();
+            """)
+            return
+        }
+
         if canPatch,
            let body = Self.body(of: html),
            let literal = Self.javaScriptString(body) {

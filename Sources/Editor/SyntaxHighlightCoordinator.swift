@@ -43,10 +43,14 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         setLanguage(language)
     }
 
-    /// - Parameter immediatePaint: repaint the text storage before returning.
-    ///   Only worth it for a tab on screen; the queued highlight pass fixes the
-    ///   others, and they are not visible while it runs.
-    func updateTheme(immediatePaint: Bool = true) {
+    /// - Parameters:
+    ///   - immediatePaint: repaint the text storage before returning. Only worth
+    ///     it for a tab on screen.
+    ///   - rehighlightNow: run the highlight pass now. A tab that is not on screen
+    ///     can wait until it is — `syncActiveTabState` asks for the pass when the
+    ///     tab is shown, and `lastAppearance` is cleared here so that request is
+    ///     not filtered out as a no-op.
+    func updateTheme(immediatePaint: Bool = true, rehighlightNow: Bool = true) {
         theme = EditorTheme.current(for: SettingsStore.shared.appearanceOverride)
         applyTheme()
 
@@ -80,7 +84,8 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         // The cached window belongs to the theme that just went away; without
         // this a large document would keep the old colours until it scrolled.
         lastHighlightedRange = nil
-        rehighlight()
+        guard rehighlightNow else { return }
+        rehighlight(refreshingLayout: false)
     }
 
     /// The theme currently loaded into the shared highlight.js context.
@@ -165,7 +170,11 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         return "\(settings.appearanceOverride)|\(settings.syntaxTheme)"
     }
 
-    func rehighlight() {
+    /// - Parameter refreshingLayout: recompute wrap indents, tab stops and line
+    ///   spacing at the end. A colour-only pass does not touch any of them, and
+    ///   the re-indent walks every line through `ListHelper.parseLine`, which was
+    ///   the single largest cost of a theme switch on a long document.
+    func rehighlight(refreshingLayout: Bool = true) {
         guard let tv = textView else { return }
         let textSnapshot = tv.string
         let userFont = font
@@ -178,7 +187,7 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
 
         // No language — plain text with bullet dash highlighting only
         guard let hlLang else {
-            applyPlainText(tv: tv, text: textSnapshot, font: userFont, theme: currentTheme)
+            applyPlainText(tv: tv, text: textSnapshot, font: userFont, theme: currentTheme, refreshingLayout: refreshingLayout)
             return
         }
 
@@ -268,7 +277,9 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
                 self.applyHighlightMarkers(tv: tv, text: textSnapshot, theme: currentTheme, range: editRange)
 
                 tv.textStorage?.endEditing()
-                self.applyWrapIndent(to: tv, font: userFont)
+                if refreshingLayout {
+                    self.applyWrapIndent(to: tv, font: userFont)
+                }
 
                 self.lastHighlightedText = textSnapshot
                 self.lastLanguage = self.language
@@ -281,7 +292,7 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         Self.highlightQueue.asyncAfter(deadline: .now() + 0.05, execute: work)
     }
 
-    private func applyPlainText(tv: EditorTextView, text: String, font: NSFont, theme: EditorTheme) {
+    private func applyPlainText(tv: EditorTextView, text: String, font: NSFont, theme: EditorTheme, refreshingLayout: Bool = true) {
         let ns = text as NSString
         let fullRange = NSRange(location: 0, length: ns.length)
 

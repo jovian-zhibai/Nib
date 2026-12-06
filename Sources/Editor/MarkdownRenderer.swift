@@ -109,6 +109,19 @@ class MarkdownRenderer {
         return documentShell(body: body, syntaxCSS: loadSyntaxCSS(isDark: theme.isDark), theme: theme)
     }
 
+    /// The text of the document's stylesheet, which is where every colour lives.
+    ///
+    /// A theme switch changes this and nothing else, so the preview can swap it
+    /// in place instead of reloading the page: a reload costs the web process a
+    /// full re-parse and layout of the document (about 1 s on a long file) and
+    /// flashes white while it happens.
+    static func styleSheet(in document: String) -> String? {
+        guard let open = document.range(of: "<style id=\"nib-preview-style\">"),
+              let close = document.range(of: "</style>", range: open.upperBound..<document.endIndex)
+        else { return nil }
+        return String(document[open.upperBound..<close.lowerBound])
+    }
+
     private struct RenderedSource {
         let html: String
         let anchors: [MarkdownHTMLDecorator.BlockAnchor]
@@ -277,7 +290,7 @@ class MarkdownRenderer {
         -->
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; form-action 'none'">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
+        <style id="nib-preview-style">
         \(syntaxCSS)
 
         * { box-sizing: border-box; }
