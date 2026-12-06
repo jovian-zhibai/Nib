@@ -72,7 +72,7 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.applySettings()
+                self?.scheduleApplySettings()
             }
         }
 
@@ -820,6 +820,10 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
 
     @MainActor
     func selectClipboardTab() {
+        // No entry point leads here while the manager is off — the toolbar
+        // switch, the palette command and the hotkey are all gone or guarded —
+        // but a stale call must not resurrect an empty workspace either.
+        guard SettingsStore.shared.clipboardEnabled else { return }
         setWorkspace(showsClipboard: true)
     }
 
@@ -1369,9 +1373,37 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
 
     // MARK: - Settings
 
+    /// Last settings actually applied, so the expensive parts of a pass —
+    /// chrome recolouring, markdown previews — only run when the palette moved.
+    /// The per-tab restyle itself still runs on every post: several editor
+    /// settings (list markers, link colouring, letter spacing) reach the text
+    /// view through the highlight pass, which is not free to skip.
+    private var lastAppliedSettings: SettingsSnapshot?
+    private var settingsPassScheduled = false
+
+    /// Coalesces the burst of `.settingsChanged` posts a single user action can
+    /// produce into one pass over the open tabs.
+    @MainActor
+    private func scheduleApplySettings() {
+        guard !settingsPassScheduled else { return }
+        settingsPassScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.settingsPassScheduled = false
+                self.applySettings()
+            }
+        }
+    }
+
     @MainActor
     private func applySettings() {
         let settings = SettingsStore.shared
+        let snapshot = SettingsSnapshot(settings)
+        let previous = lastAppliedSettings
+        lastAppliedSettings = snapshot
+
+        let themeChanged = snapshot.requiresThemeRefresh(from: previous)
         let font = settings.editorFont
         let showGutter = settings.showLineNumbers
 
@@ -1383,6 +1415,8 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
             applyGutterVisibility(state: state, showGutter: showGutter)
             state.textView.textContainerInset = NSSize(width: showGutter ? 4 : 12, height: 12)
             state.highlightCoordinator.font = font
+            // Not free to skip: the highlight pass is what re-applies list
+            // markers, link colouring and letter spacing.
             state.highlightCoordinator.updateTheme()
             EditorStateFactory.applySpellChecking(textView: state.textView, language: state.highlightCoordinator.language, settings: settings)
 
@@ -1390,6 +1424,8 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
             state.highlightCoordinator.applyWrapIndent(to: state.textView, font: font)
             state.gutterView.needsDisplay = true
         }
+
+        guard themeChanged else { return }
 
         refreshCSSTheme()
         applyBonsplitTheme()

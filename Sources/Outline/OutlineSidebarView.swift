@@ -38,11 +38,16 @@ struct OutlineSidebarView: View {
             }
             .overlay {
                 if !filterString.isEmpty, outlineNodes.isEmpty {
-                    Text("无结果").foregroundStyle(.secondary).controlSize(.regular)
+                    Text(String(localized: "outline.no_results", defaultValue: "No results"))
+                        .foregroundStyle(.secondary)
+                        .controlSize(.regular)
                 }
             }
 
-            FilterField(text: $filterString)
+            FilterField(
+                text: $filterString,
+                placeholder: String(localized: "outline.filter_placeholder", defaultValue: "Filter")
+            )
                 .controlSize(.regular)
         }
         .controlSize(.small)
@@ -66,17 +71,23 @@ struct OutlineSidebarView: View {
     @ViewBuilder
     private var headerView: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text("大纲")
+            Text(String(localized: "outline.title", defaultValue: "Outline"))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
 
             Spacer()
-            Menu("", systemImage: "ellipsis.circle") {
-                Toggle("自动换行", isOn: $wrapsLines)
-                Section("字号") {
-                    Button("增大", systemImage: "textformat.size.larger") { fontSize += 1 }
-                    Button("减小", systemImage: "textformat.size.smaller") { fontSize = max(fontSize - 1, NSFont.smallSystemFontSize) }
-                    Button("恢复默认", systemImage: "textformat.size") { fontSize = NSFont.smallSystemFontSize + 1 }
+            // The menu shows only its glyph, but it still needs a real title:
+            // an empty one extracts as an empty catalogue key and leaves the
+            // control with nothing for VoiceOver to announce.
+            Menu(String(localized: "outline.more_actions", defaultValue: "More"), systemImage: "ellipsis.circle") {
+                Toggle(String(localized: "outline.wrap_lines", defaultValue: "Wrap lines"), isOn: $wrapsLines)
+                Section(String(localized: "outline.font_size", defaultValue: "Font size")) {
+                    Button(String(localized: "outline.increase_font_size", defaultValue: "Increase"),
+                           systemImage: "textformat.size.larger") { fontSize += 1 }
+                    Button(String(localized: "outline.decrease_font_size", defaultValue: "Decrease"),
+                           systemImage: "textformat.size.smaller") { fontSize = max(fontSize - 1, NSFont.smallSystemFontSize) }
+                    Button(String(localized: "outline.reset_font_size", defaultValue: "Reset to default"),
+                           systemImage: "textformat.size") { fontSize = NSFont.smallSystemFontSize + 1 }
                 }
             }
             .menuStyle(.button)
@@ -152,12 +163,13 @@ private struct FilterField: NSViewRepresentable {
     typealias NSViewType = NSSearchField
 
     @Binding var text: String
+    var placeholder: String
 
     func makeNSView(context: Context) -> NSSearchField {
         let searchField = NSSearchField()
         searchField.target = context.coordinator
         searchField.action = #selector(Coordinator.didChangeSearchString)
-        searchField.placeholderString = "筛选"
+        searchField.placeholderString = placeholder
         searchField.sendsSearchStringImmediately = true
         return searchField
     }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+Fixes:
+- The outline panel's labels, its font menu and its filter placeholder were hard-coded Chinese and stayed Chinese in every locale; they are now translated into all 12 languages, and so are the source/preview toolbar labels that were missing from the catalogue
+- The file browser's empty-folder hint was hard-coded English and stayed English in every other locale
+- Switching appearance or syntax theme in Settings no longer stalls: the theme is loaded once per window instead of once per tab, and a large document repaints its visible window instead of the entire buffer
+- Turning the clipboard manager off now removes the Documents/Clipboard switch from the toolbar, the clipboard history and command from ⌘K, and the global clipboard hotkey, instead of leaving an empty workspace behind
+- The CI failure notifier no longer fails the run when the Feishu webhook is not configured, which used to bury the test failure it was reporting
+- The About panel shows the copyright line
+
 ## 1.0.0
 
 Features:

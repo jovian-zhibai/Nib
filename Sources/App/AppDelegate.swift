@@ -92,6 +92,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSTool
     private var imagePasteMonitor: Any?
     private var globalSearchController: GlobalSearchController?
     private var workspaceControl: NSSegmentedControl?
+    /// Where the workspace switch sat before the clipboard manager was turned
+    /// off, so turning it back on puts it where the user last saw it.
+    private var workspaceSwitchIndex: Int?
     private var commandPalette: CommandPaletteController?
     private weak var documentWorkspaceView: NSView?
     private weak var clipboardWorkspaceView: NSView?
@@ -212,6 +215,7 @@ installTabSwitchMonitor()
                 self?.applyWindowAppearance()
                 self?.updateDockVisibility()
                 self?.updateMenuBarVisibility()
+                self?.updateWorkspaceSwitchAvailability()
             }
         }
 
@@ -561,6 +565,13 @@ installTabSwitchMonitor()
 
         applyWindowAppearance()
 
+        // `applyWorkspaceVisibility` normally only reacts to a change, so if the
+        // workspace was swapped before this window was wired up (the clipboard
+        // is disabled mid-launch, or a diagnostic switched it) neither view was
+        // ever hidden. Settle it once here.
+        lastWorkspaceWasClipboard = false
+        applyWorkspaceVisibility()
+
         // Show window on launch
         windowWasVisible = true
         panel.makeKeyAndOrderFront(nil)
@@ -639,7 +650,9 @@ installTabSwitchMonitor()
     }
 
     func toggleClipboard() {
-        guard let window = editorWindow else { return }
+        // Status bar item and global hotkey both end up here; neither should
+        // open a workspace the user has switched off.
+        guard SettingsStore.shared.clipboardEnabled, let window = editorWindow else { return }
 
         if window.isKeyWindow {
             windowWasVisible = false
@@ -661,10 +674,37 @@ installTabSwitchMonitor()
         statusItem.isVisible = SettingsStore.shared.showInMenuBar
     }
 
+    /// Keeps the 文档/剪贴板 switch in step with the clipboard manager setting.
+    /// Turning the manager off has to remove the switch, not just empty the
+    /// workspace behind it — a dead segment is worse than no segment.
+    private func updateWorkspaceSwitchAvailability() {
+        guard let toolbar = editorWindow?.toolbar else { return }
+        let wanted = SettingsStore.shared.clipboardEnabled
+        let present = toolbar.items.contains { $0.itemIdentifier == .workspaceSwitch }
+        guard wanted != present else { return }
+
+        if wanted {
+            let index = min(workspaceSwitchIndex ?? 3, toolbar.items.count)
+            toolbar.insertItem(withItemIdentifier: .workspaceSwitch, at: index)
+        } else {
+            guard let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == .workspaceSwitch }) else { return }
+            workspaceSwitchIndex = index
+            toolbar.removeItem(at: index)
+            workspaceControl = nil
+        }
+    }
+
     // MARK: - NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.fileBrowser, .openFile, .flexibleSpace, .workspaceSwitch, .flexibleSpace, .sourcePane, .markdownPreview, .previewEditing, .space, .outline]
+        var identifiers: [NSToolbarItem.Identifier] = [.fileBrowser, .openFile, .flexibleSpace]
+        // With the clipboard manager off there is no second workspace, so the
+        // switch would be a control that can never change anything.
+        if SettingsStore.shared.clipboardEnabled {
+            identifiers.append(.workspaceSwitch)
+        }
+        identifiers.append(contentsOf: [.flexibleSpace, .sourcePane, .markdownPreview, .previewEditing, .space, .outline])
+        return identifiers
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -1090,18 +1130,25 @@ installTabSwitchMonitor()
             ))
         }
 
-        let clipItems: [CommandPaletteItem] = ClipboardStore.shared.entries.prefix(8).compactMap { entry in
-            guard let text = entry.text, !text.isEmpty else { return nil }
-            let flat = text.replacingOccurrences(of: "\n", with: " ")
-            let title = flat.count > 60 ? String(flat.prefix(60)) + "…" : flat
-            return CommandPaletteItem(
-                id: "clip-\(entry.id.uuidString)",
-                title: title,
-                subtitle: String(localized: "palette.group.clipboard", defaultValue: "剪贴板"),
-                symbol: "doc.on.clipboard",
-                kind: .clipboard,
-                run: { ClipboardStore.shared.copyToClipboard(entry) }
-            )
+        // Everything clipboard-shaped leaves the palette with the manager off:
+        // history entries that no longer collect, and a command that would open
+        // a workspace the window no longer has.
+        let clipboardEnabled = SettingsStore.shared.clipboardEnabled
+        var clipItems: [CommandPaletteItem] = []
+        if clipboardEnabled {
+            clipItems = ClipboardStore.shared.entries.prefix(8).compactMap { entry in
+                guard let text = entry.text, !text.isEmpty else { return nil }
+                let flat = text.replacingOccurrences(of: "\n", with: " ")
+                let title = flat.count > 60 ? String(flat.prefix(60)) + "…" : flat
+                return CommandPaletteItem(
+                    id: "clip-\(entry.id.uuidString)",
+                    title: title,
+                    subtitle: String(localized: "palette.group.clipboard", defaultValue: "剪贴板"),
+                    symbol: "doc.on.clipboard",
+                    kind: .clipboard,
+                    run: { ClipboardStore.shared.copyToClipboard(entry) }
+                )
+            }
         }
         if !clipItems.isEmpty {
             groups.append(CommandPaletteGroup(
@@ -1111,17 +1158,19 @@ installTabSwitchMonitor()
             ))
         }
 
-        let commands: [CommandPaletteItem] = [
+        var commands: [CommandPaletteItem] = [
             CommandPaletteItem(id: "cmd-new-tab", title: String(localized: "menu.file.new_tab", defaultValue: "新建标签页"), subtitle: "⌘T", symbol: "plus", kind: .command, run: { [weak self] in self?.newTabAction() }),
             CommandPaletteItem(id: "cmd-open", title: String(localized: "menu.file.open", defaultValue: "打开文件…"), subtitle: "⌘O", symbol: "folder", kind: .command, run: { [weak self] in self?.openFileAction() }),
             CommandPaletteItem(id: "cmd-save", title: String(localized: "menu.file.save", defaultValue: "保存"), subtitle: "⌘S", symbol: "square.and.arrow.down", kind: .command, run: { [weak self] in self?.saveFileAction() }),
             CommandPaletteItem(id: "cmd-sidebar", title: String(localized: "menu.view.toggle_sidebar", defaultValue: "切换侧栏"), subtitle: "⌘B", symbol: "sidebar.left", kind: .command, run: { [weak self] in self?.toggleFileBrowser() }),
             CommandPaletteItem(id: "cmd-outline", title: String(localized: "menu.view.toggle_outline", defaultValue: "切换大纲"), subtitle: "⇧⌘O", symbol: "list.bullet.rectangle", kind: .command, run: { [weak self] in self?.toggleOutline() }),
             CommandPaletteItem(id: "cmd-preview", title: String(localized: "toolbar.preview", defaultValue: "切换预览"), subtitle: "⇧⌘P", symbol: "rectangle.split.2x1", kind: .command, run: { [weak self] in self?.togglePreviewAction() }),
-            CommandPaletteItem(id: "cmd-preview-edit", title: String(localized: "toolbar.edit_preview", defaultValue: "在预览中编辑"), subtitle: "⌥⌘E", symbol: "pencil.circle", kind: .command, run: { [weak self] in self?.togglePreviewEditingAction() }),
-            CommandPaletteItem(id: "cmd-clipboard", title: String(localized: "palette.command.clipboard_workspace", defaultValue: "打开剪贴板"), subtitle: "", symbol: "doc.on.clipboard", kind: .command, run: { [weak self] in self?.editorCoordinator?.selectClipboardTab() }),
-            CommandPaletteItem(id: "cmd-settings", title: String(localized: "menu.app.settings", defaultValue: "设置…"), subtitle: "⌘,", symbol: "gearshape", kind: .command, run: { [weak self] in self?.openSettings() })
+            CommandPaletteItem(id: "cmd-preview-edit", title: String(localized: "toolbar.edit_preview", defaultValue: "在预览中编辑"), subtitle: "⌥⌘E", symbol: "pencil.circle", kind: .command, run: { [weak self] in self?.togglePreviewEditingAction() })
         ]
+        if clipboardEnabled {
+            commands.append(CommandPaletteItem(id: "cmd-clipboard", title: String(localized: "palette.command.clipboard_workspace", defaultValue: "打开剪贴板"), subtitle: "", symbol: "doc.on.clipboard", kind: .command, run: { [weak self] in self?.editorCoordinator?.selectClipboardTab() }))
+        }
+        commands.append(CommandPaletteItem(id: "cmd-settings", title: String(localized: "menu.app.settings", defaultValue: "设置…"), subtitle: "⌘,", symbol: "gearshape", kind: .command, run: { [weak self] in self?.openSettings() }))
         groups.append(CommandPaletteGroup(
             id: "commands",
             title: String(localized: "palette.group.commands", defaultValue: "命令"),

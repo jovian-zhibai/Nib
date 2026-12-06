@@ -208,7 +208,10 @@ struct EditorSettingsView: View {
                 Toggle(String(localized: "settings.editor.indent_using_spaces", defaultValue: "Indent using spaces"), isOn: $store.indentUsingSpaces)
                 Picker(String(localized: "settings.editor.tab_width", defaultValue: "Tab width"), selection: $store.tabWidth) {
                     ForEach(1...8, id: \.self) { n in
-                        Text("\(n)").tag(n)
+                        // A bare numeral is not copy: routing it through
+                        // `Text("…")` extracts a `%lld` catalogue key that no
+                        // translator can act on.
+                        Text(verbatim: "\(n)").tag(n)
                     }
                 }
             }

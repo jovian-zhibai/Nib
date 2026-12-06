@@ -69,7 +69,10 @@ final class FileBrowserContainerView: NSView {
         addSubview(emptyStateButton)
 
         emptyStateHint.translatesAutoresizingMaskIntoConstraints = false
-        emptyStateHint.stringValue = "⇧⌘O or drag a folder"
+        emptyStateHint.stringValue = String(
+            localized: "file_browser.empty_hint",
+            defaultValue: "⇧⌘O or drag a folder"
+        )
         emptyStateHint.font = .systemFont(ofSize: 11)
         emptyStateHint.textColor = .tertiaryLabelColor
         emptyStateHint.alignment = .center

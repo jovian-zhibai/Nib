@@ -49,20 +49,36 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
 
         // Immediately replace stale per-character background/foreground attributes
         // so the editor doesn't flash the old theme while async rehighlight runs.
+        //
+        // Rewriting attributes across a megabyte of text is the difference
+        // between a switch that feels instant and one that stalls, so a large
+        // document only gets its visible window rewritten here — the same window
+        // `rehighlight()` colours, and the only one the user is looking at.
         if let tv = textView, let storage = tv.textStorage {
             let len = storage.length
             if len > 0 {
-                let fullRange = NSRange(location: 0, length: len)
+                var range = NSRange(location: 0, length: len)
+                if len > Self.fullHighlightLimit,
+                   let visible = visibleCharacterRange(of: tv, in: tv.string) {
+                    range = visible
+                }
                 storage.beginEditing()
-                storage.removeAttribute(.backgroundColor, range: fullRange)
-                storage.addAttribute(.foregroundColor, value: theme.foreground, range: fullRange)
+                storage.removeAttribute(.backgroundColor, range: range)
+                storage.addAttribute(.foregroundColor, value: theme.foreground, range: range)
                 storage.endEditing()
             }
         }
 
         lastAppearance = nil
+        // The cached window belongs to the theme that just went away; without
+        // this a large document would keep the old colours until it scrolled.
+        lastHighlightedRange = nil
         rehighlight()
     }
+
+    /// The theme currently loaded into the shared highlight.js context.
+    /// Read and written only inside `highlightQueue.sync` in `applyTheme()`.
+    private static var loadedThemeName: String?
 
     private func applyTheme() {
         let isDark = theme.isDark
@@ -74,10 +90,18 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         // job that is already mid-flight, not a whole backlog.
         pendingHighlight?.cancel()
         Self.highlightQueue.sync {
-            if Self.highlightJS.loadTheme(named: themeName) {
-                dlog("[SyntaxHighlight] Loaded theme '%@'", themeName)
-            } else {
-                dlog("[SyntaxHighlight] FAILED to load theme '%@'", themeName)
+            // Every open tab re-applies the same theme. Reloading and
+            // re-parsing the CSS once per tab was most of the cost of a theme
+            // switch on a window with tabs to spare; the shared context already
+            // holds the theme after the first tab, so only a genuinely
+            // different theme pays for a load.
+            if Self.loadedThemeName != themeName {
+                if Self.highlightJS.loadTheme(named: themeName) {
+                    Self.loadedThemeName = themeName
+                    dlog("[SyntaxHighlight] Loaded theme '%@'", themeName)
+                } else {
+                    dlog("[SyntaxHighlight] FAILED to load theme '%@'", themeName)
+                }
             }
             Self.highlightJS.setCodeFont(currentFont)
         }
@@ -116,7 +140,7 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         guard let tv = textView else { return }
         let text = text ?? tv.string
         let lang = language
-        let appearance = SettingsStore.shared.appearanceOverride
+        let appearance = appearanceKey
 
         if text == lastHighlightedText && lastLanguage == lang
             && lastAppearance == appearance {
@@ -124,6 +148,14 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         }
 
         rehighlight()
+    }
+
+    /// What the cached attributes were built from. The syntax theme is part of
+    /// it: switching themes without invalidating this cache would leave a tab
+    /// coloured by the previous theme until the text or language changed.
+    private var appearanceKey: String {
+        let settings = SettingsStore.shared
+        return "\(settings.appearanceOverride)|\(settings.syntaxTheme)"
     }
 
     func rehighlight() {
@@ -233,7 +265,7 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
 
                 self.lastHighlightedText = textSnapshot
                 self.lastLanguage = self.language
-                self.lastAppearance = SettingsStore.shared.appearanceOverride
+                self.lastAppearance = self.appearanceKey
                 self.lastHighlightedRange = highlightRange
             }
         }
@@ -264,7 +296,7 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
 
         lastHighlightedText = text
         lastLanguage = language
-        lastAppearance = SettingsStore.shared.appearanceOverride
+        lastAppearance = appearanceKey
     }
 
     // Custom attribute key for clickable link URLs

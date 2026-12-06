@@ -26,6 +26,9 @@ class ClipboardContentView: NSView, NSCollectionViewDataSource, NSCollectionView
     private var shortcutMonitor: Any?
     private var windowKeyObserver: Any?
     private var isImagesFilterEnabled = false
+    /// Last settings seen, so an unrelated preference does not force a full
+    /// reload of the whole clipboard grid.
+    private var lastAppliedSettings: SettingsSnapshot?
 
     var themeBackground: NSColor = .windowBackgroundColor {
         didSet { applyTheme() }
@@ -151,10 +154,16 @@ class ClipboardContentView: NSView, NSCollectionViewDataSource, NSCollectionView
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self else { return }
-            self.lastLayoutWidth = 0
-            self.collectionView.collectionViewLayout?.invalidateLayout()
-            self.collectionView.reloadData()
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let snapshot = SettingsSnapshot()
+                let reload = snapshot.requiresClipboardReload(from: self.lastAppliedSettings)
+                self.lastAppliedSettings = snapshot
+                guard reload else { return }
+                self.lastLayoutWidth = 0
+                self.collectionView.collectionViewLayout?.invalidateLayout()
+                self.collectionView.reloadData()
+            }
         }
 
         shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
