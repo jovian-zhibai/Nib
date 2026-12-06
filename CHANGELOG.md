@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2
+
+No user-facing changes — a maintenance release that keeps the repository honest.
+
+Under the hood:
+- Removed `OutlineItem.label`, an unused property that still carried six hard-coded Chinese strings
+- Removed an unused `clipboardIcon` image asset and a stray copy of the app icon that no build step read
+- Corrected the developer notes: the test count and the two scheme names had drifted from the project
+
 ## 1.0.1
 
 Fixes:
