@@ -72,7 +72,19 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.scheduleApplySettings()
+                guard let self else { return }
+                // A theme change is visible in every pane at once, and the
+                // window chrome is recoloured by another observer of the same
+                // notification. Deferring this pass by a runloop turn let the
+                // chrome change while the editor still drew the old palette —
+                // one window, two themes, for as long as nothing repainted.
+                // Applying it in the same turn leaves AppKit a single flush, so
+                // the switch is atomic. Everything else stays coalesced.
+                if self.themeIsOutdated() {
+                    self.applySettings()
+                } else {
+                    self.scheduleApplySettings()
+                }
             }
         }
 
@@ -1390,6 +1402,14 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
     private var lastAppliedSettings: SettingsSnapshot?
     private var settingsPassScheduled = false
 
+    /// True when the palette moved since the last pass, i.e. this change has to
+    /// land in the same runloop turn as the window's own recolouring.
+    @MainActor
+    private func themeIsOutdated() -> Bool {
+        let snapshot = SettingsSnapshot(SettingsStore.shared)
+        return snapshot.requiresThemeRefresh(from: lastAppliedSettings)
+    }
+
     /// Coalesces the burst of `.settingsChanged` posts a single user action can
     /// produce into one pass over the open tabs.
     @MainActor
@@ -1468,6 +1488,7 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
             return (id: bonsplitID, content: tab.content, fileURL: tab.fileURL)
         }
         previewManager.renderAll(tabs: previewTabs, theme: cssTheme) { [weak self] in self?.previewRevision += 1 }
+
     }
 
     @MainActor
