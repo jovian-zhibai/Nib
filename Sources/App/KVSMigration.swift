@@ -1,23 +1,26 @@
 import Cocoa
 import Security
 
-// Shared scaffolding for one-shot NSUbiquitousKeyValueStore migration.
+// Shared scaffolding for one-shot NSUbiquitousKeyValueStore import.
 //
-// Background: versions up to 1.6.0 used NSUbiquitousKeyValueStore (iCloud KVS)
-// for syncing tabs and clipboard entries. In 1.8.0 we migrated to CloudKit via
-// CKSyncEngine and stripped all KVS code. However, users who had KVS sync
-// enabled still have data sitting in iCloud KVS.
+// An earlier generation of this app synced tabs and clipboard entries through
+// iCloud's key-value store. Sync has since moved to CloudKit, and the KVS code
+// was removed — but an installation that once ran the older build still has
+// data sitting in the shared store. CloudKit cannot see those keys, and the
+// sandboxed build cannot read the older unrestricted build's local session
+// file, so without this import those users would silently start empty.
 //
-// When a user switches from the direct-download version to the App Store
-// version, the sandboxed build can't read the old local session.json. CloudKit
-// users are fine, but KVS-era users (v1.6.0 and earlier) would lose their data.
-// Both distributions share the same KVS identifier, so we can import from KVS.
+// Only binaries that carry the iCloud KVS entitlement can read the store at all
+// (`hasKVS` below). The direct download ships without it, so this is a no-op
+// there; for the sandboxed build it is the difference between "your notes came
+// across" and "they are gone".
 //
 // This class handles: check flag, synchronize KVS, try immediate import,
 // register one-shot observer fallback. The actual data import logic is provided
 // by the caller via the `importData` closure.
 //
-// This migration can be removed once we're confident no users remain on <=1.6.0.
+// It can be retired once enough time has passed that no installation plausibly
+// predates the CloudKit sync.
 
 final class KVSMigration {
     private let flagKey: String

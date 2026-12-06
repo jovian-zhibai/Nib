@@ -32,7 +32,7 @@ Features:
 - Clipboard manager with 1 000-entry history, grid and list views, ⌘/⌥ copy and paste, and image filtering
 - Pasting a screenshot saves it under `images/` and inserts the Markdown for it
 - Lists and checklists continue automatically, toggle on click, and cross out when done
-- Session persistence for tabs, content and caret positions; iCloud sync for sessions and clipboard history
+- Session persistence for tabs, content and caret positions; iCloud sync for sessions and clipboard history (App Store build only – the direct download has no iCloud entitlement)
 - Line numbers, soft wrap, bracket completion, ⌘-click links, always on top, and per-tab statistics
 - In-app update check against GitHub Releases – notifies and links, never installs
 - 12 localisations: en, es, fr, de, ru, ja, zh-Hans, zh-Hant, ko, pt-BR, it, pl

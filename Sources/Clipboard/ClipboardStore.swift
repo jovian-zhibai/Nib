@@ -344,10 +344,12 @@ class ClipboardStore {
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
     }
 
-    // MARK: - KVS migration (v1.6.0 iCloud sync → App Store)
+    // MARK: - Legacy iCloud KVS import
 
-    // The original struct was called ClipboardCloudEntry and was deleted in the
-    // CloudKit migration (commit ddaf107). We need it back to decode KVS payloads.
+    // Shape of the entries an earlier iCloud key-value-store generation wrote.
+    // Nothing writes this struct any more; it exists only so payloads already
+    // sitting in the store can be decoded. The sync itself moved to CloudKit,
+    // which is a different container and does not see these keys at all.
     private struct LegacyCloudClipboardEntry: Codable {
         let id: UUID
         let text: String

@@ -507,11 +507,11 @@ class TabStore: ObservableObject {
         scheduleSave()
     }
 
-    // MARK: - KVS migration (v1.6.0 iCloud sync → App Store)
+    // MARK: - Legacy iCloud KVS import
 
     @discardableResult
     private func importKVSTabs(from kvs: NSUbiquitousKeyValueStore) -> Bool {
-        // The old KVS sync stored tabs under the "tabs" key as JSON-encoded [TabData].
+        // The older sync stored tabs under the "tabs" key as JSON-encoded [TabData].
         // TabData's Codable init handles missing optional fields (isPinned, bookmark, etc.)
         // via defaults, so decoding old payloads works without a legacy struct.
         guard let data = kvs.data(forKey: "tabs"),

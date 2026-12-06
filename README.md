@@ -35,6 +35,7 @@ A lightweight native text editor for macOS — file browser, Markdown preview, d
 - **剪贴板管理** Clipboard manager — 1000 条历史，网格/列表视图，⌘/⌥ 快捷复制粘贴
 - **分栏编辑** Split panes — 水平/垂直切分多文件同时编辑
 - **跨标签搜索** Global search — 搜索所有标签页（⇧⌘F）
+- **命令面板** Command palette — 标签页、文件夹、文件内容、剪贴板与命令一个入口（⌘K）
 - **清单与任务** Lists & checklists — 有序/无序/复选框自动续行、点击切换、删除线
 - **自动保存会话** Session persistence — 标签页、内容、光标位置重启后保留
 - **行号 / 自动换行 / 括号补全 / 点击链接 / 置顶**
@@ -53,6 +54,7 @@ A lightweight native text editor for macOS — file browser, Markdown preview, d
 | ⇧⌘P | Markdown 预览 |
 | ⌥⌘P | 折叠 / 展开原稿面板 |
 | ⇧⌘F | 跨标签全局搜索 |
+| ⌘K | 命令面板 |
 | ⇧⌘D / ⇧⌃⌘D | 水平 / 垂直切分 |
 | ⌘V | 粘贴（文本；图片自动存为 Markdown） |
 | ⌘1–9 | 按位置切换标签页 |
@@ -102,10 +104,10 @@ xcodebuild -scheme Nib -configuration Release build
 # 1. 更新版本号：project.yml 里的 MARKETING_VERSION / CURRENT_PROJECT_VERSION
 
 # 2. 提交并打 tag
-git add -A && git commit -m "v1.0.1"
+git add -A && git commit -m "Nib X.Y.Z"
 git push origin main
-git tag v1.0.1
-git push origin refs/tags/v1.0.1
+git tag vX.Y.Z
+git push origin refs/tags/vX.Y.Z
 ```
 
 推送 tag 后 GitHub Actions（`.github/workflows/release.yml`）会自动构建、打包 DMG 并附到 Release 上。
@@ -113,7 +115,7 @@ git push origin refs/tags/v1.0.1
 本地也可以直接出包，不需要 Apple 开发者账号：
 
 ```bash
-scripts/build-release.sh     # → dist/Nib-1.0.0.dmg
+scripts/build-release.sh     # → dist/Nib-<version>.dmg
 ```
 
 > 别的 Mac 第一次打开需要右键 → 打开（Gatekeeper 会提示"无法验证开发者"）。这是因为没有经过公证，不是包坏了。
@@ -152,5 +154,7 @@ scripts/build-release.sh     # → dist/Nib-1.0.0.dmg
 ## 许可证 License
 
 MIT，见 [LICENSE](LICENSE)。
+
+Nib 基于 Nick Ustinov 的 [itsypad](https://github.com/nickustinov/itsypad-macos) 演化而来，保留其 MIT 版权声明。感谢原作者打下的基础。
 
 想自己跑：`xcodegen generate`，然后 `open Nib.xcodeproj` 按 ⌘R；或者跑 `scripts/build-release.sh` 直接得到 DMG。
