@@ -1404,24 +1404,34 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
         lastAppliedSettings = snapshot
 
         let themeChanged = snapshot.requiresThemeRefresh(from: previous)
+        let layoutChanged = snapshot.requiresLayoutRefresh(from: previous)
         let font = settings.editorFont
         let showGutter = settings.showLineNumbers
 
         applyClipboardEnabled(settings.clipboardEnabled)
 
-        for (_, state) in editorStates {
-            state.textView.font = font
-            state.textView.wrapsLines = settings.wordWrap
-            applyGutterVisibility(state: state, showGutter: showGutter)
-            state.textView.textContainerInset = NSSize(width: showGutter ? 4 : 12, height: 12)
+        // Tabs the user can actually see. A hidden tab gets its colour from the
+        // highlight pass anyway, so repainting every open tab synchronously only
+        // bought a flash-free switch on tabs nobody was looking at.
+        let visibleTabs = Set(controller.allPaneIds.compactMap { controller.selectedTab(inPane: $0)?.id })
+
+        for (bonsplitID, state) in editorStates {
+            // A theme switch changes no metric: re-measuring every paragraph is
+            // the expensive half of the pass and it has nothing to update.
+            if layoutChanged {
+                state.textView.font = font
+                state.textView.wrapsLines = settings.wordWrap
+                applyGutterVisibility(state: state, showGutter: showGutter)
+                state.textView.textContainerInset = NSSize(width: showGutter ? 4 : 12, height: 12)
+                state.highlightCoordinator.applyWrapIndent(to: state.textView, font: font)
+            }
             state.highlightCoordinator.font = font
             // Not free to skip: the highlight pass is what re-applies list
             // markers, link colouring and letter spacing.
-            state.highlightCoordinator.updateTheme()
+            state.highlightCoordinator.updateTheme(immediatePaint: visibleTabs.contains(bonsplitID))
             EditorStateFactory.applySpellChecking(textView: state.textView, language: state.highlightCoordinator.language, settings: settings)
 
             EditorStateFactory.applyTheme(textView: state.textView, gutter: state.gutterView, coordinator: state.highlightCoordinator)
-            state.highlightCoordinator.applyWrapIndent(to: state.textView, font: font)
             state.gutterView.needsDisplay = true
         }
 

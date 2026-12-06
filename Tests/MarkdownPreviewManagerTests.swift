@@ -159,4 +159,47 @@ final class MarkdownPreviewManagerTests: XCTestCase {
         XCTAssertNotEqual(manager.html(for: tab1), oldHTML)
         XCTAssertNil(manager.html(for: tab2))
     }
+
+    // MARK: - Theme changes
+
+    private func head(_ html: String) -> String {
+        guard let bodyStart = html.range(of: "<body>") else { return html }
+        return String(html[html.startIndex..<bodyStart.lowerBound])
+    }
+
+    private func body(_ html: String) -> String {
+        guard let bodyStart = html.range(of: "<body>"),
+              let bodyEnd = html.range(of: "</body>", options: .backwards)
+        else { return "" }
+        return String(html[bodyStart.upperBound..<bodyEnd.lowerBound])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Switching theme on an unchanged document re-colours the head and keeps
+    /// the body, instead of re-rendering the document for a colour change.
+    func testRenderAllRethemesUnchangedContent() {
+        let tabID = TabID()
+        let markdown = "# 一\n\n段落。\n\n- 项\n"
+        _ = manager.toggle(for: tabID, language: "markdown", content: markdown, fileURL: nil, theme: .light)
+        guard let light = manager.html(for: tabID) else { return XCTFail("no html cached") }
+
+        manager.renderAll(tabs: [(id: tabID, content: markdown, fileURL: nil)], theme: .dark)
+        guard let dark = manager.html(for: tabID) else { return XCTFail("no html after retheme") }
+
+        XCTAssertNotEqual(head(light), head(dark), "the palette should have changed")
+
+        let fresh = MarkdownRenderer().render(markdown: markdown, theme: .dark)
+        XCTAssertEqual(body(dark), body(fresh), "expected the same document, only re-coloured")
+    }
+
+    /// Content that moved since the last render still gets a full render, so the
+    /// re-theme shortcut can never serve a stale body.
+    func testRenderAllRendersWhenContentChanged() {
+        let tabID = TabID()
+        _ = manager.toggle(for: tabID, language: "markdown", content: "# 旧\n", fileURL: nil, theme: .light)
+
+        manager.renderAll(tabs: [(id: tabID, content: "# 新内容\n", fileURL: nil)], theme: .dark)
+        let html = manager.html(for: tabID) ?? ""
+        XCTAssertTrue(html.contains("新内容"), "expected the updated document, got a stale body")
+    }
 }

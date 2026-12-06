@@ -171,4 +171,68 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertTrue(html.contains("Hello world</h1>"), "Expected content after frontmatter")
         XCTAssertFalse(html.contains("title: My Post"), "Frontmatter should be stripped from output")
     }
+
+    // MARK: - Theme swapping
+
+    private func head(_ html: String) -> String {
+        guard let bodyStart = html.range(of: "<body>") else { return html }
+        return String(html[html.startIndex..<bodyStart.lowerBound])
+    }
+
+    private func body(_ html: String) -> String {
+        guard let bodyStart = html.range(of: "<body>"),
+              let bodyEnd = html.range(of: "</body>", options: .backwards)
+        else { return "" }
+        return String(html[bodyStart.upperBound..<bodyEnd.lowerBound])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A theme switch must not re-render the document: the body carries no
+    /// colour, so swapping the head is enough. This is what keeps an appearance
+    /// change off the main thread — a full render was 2.8 s on a 156 KB file.
+    func testRethemeKeepsTheBodyAndSwapsTheHead() {
+        let markdown = """
+        # 标题
+
+        - 一
+        - [ ] 待办
+
+        ```swift
+        let a = 1
+        ```
+        """
+        let light = Self.renderer.render(markdown: markdown, theme: .light)
+        let dark = Self.renderer.render(markdown: markdown, theme: .dark)
+
+        guard let rethemed = Self.renderer.retheme(light, theme: .dark) else {
+            return XCTFail("expected a document to re-theme")
+        }
+
+        XCTAssertEqual(body(rethemed), body(dark), "the body must be identical to a fresh render")
+        XCTAssertEqual(head(rethemed), head(dark), "the head must be the target theme's head")
+        XCTAssertNotEqual(head(rethemed), head(light), "the head must actually change")
+    }
+
+    func testRethemeRejectsSomethingThatIsNotADocument() {
+        XCTAssertNil(Self.renderer.retheme("<p>bare fragment</p>", theme: .dark))
+        XCTAssertNil(Self.renderer.retheme("", theme: .dark))
+    }
+
+    /// One lex feeds both the HTML and the anchors now; this pins that the
+    /// offsets the preview stamps and the offsets `sourceOffsets` reports still
+    /// agree, including with front matter in front of the document.
+    func testRenderedAnchorsAgreeWithSourceOffsets() {
+        let markdown = "---\ntitle: T\n---\n# 一\n\n段落。\n\n- 项\n- 项\n\n## 二\n\n收尾。\n"
+        let html = Self.renderer.render(markdown: markdown, theme: theme)
+        let stamped = Self.offsets(in: html)
+        XCTAssertFalse(stamped.isEmpty, "expected data-src offsets on blocks")
+        XCTAssertEqual(Array(Self.renderer.sourceOffsets(markdown: markdown).prefix(stamped.count)), stamped)
+    }
+
+    private static func offsets(in html: String) -> [Int] {
+        let regex = try! NSRegularExpression(pattern: "data-src=\"(-?[0-9]+)\"")
+        let ns = html as NSString
+        return regex.matches(in: html, range: NSRange(location: 0, length: ns.length))
+            .compactMap { Int(ns.substring(with: $0.range(at: 1))) }
+    }
 }

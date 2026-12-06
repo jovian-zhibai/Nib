@@ -43,7 +43,10 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         setLanguage(language)
     }
 
-    func updateTheme() {
+    /// - Parameter immediatePaint: repaint the text storage before returning.
+    ///   Only worth it for a tab on screen; the queued highlight pass fixes the
+    ///   others, and they are not visible while it runs.
+    func updateTheme(immediatePaint: Bool = true) {
         theme = EditorTheme.current(for: SettingsStore.shared.appearanceOverride)
         applyTheme()
 
@@ -51,12 +54,16 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         // so the editor doesn't flash the old theme while async rehighlight runs.
         //
         // Rewriting attributes across a megabyte of text is the difference
-        // between a switch that feels instant and one that stalls, so a large
-        // document only gets its visible window rewritten here — the same window
-        // `rehighlight()` colours, and the only one the user is looking at.
-        if let tv = textView, let storage = tv.textStorage {
+        // between a switch that feels instant and one that stalls, so only the
+        // visible window is repainted here — the same window `rehighlight()`
+        // colours, and the only one the user is looking at.
+        if immediatePaint, let tv = textView, let storage = tv.textStorage {
             let len = storage.length
             if len > 0 {
+                // Small documents are cheaper to rewrite whole than to measure:
+                // asking for the visible range forces a layout pass, which cost
+                // more than the rewrite it was meant to save. Large ones still
+                // get the window only — `rehighlight()` covers the rest.
                 var range = NSRange(location: 0, length: len)
                 if len > Self.fullHighlightLimit,
                    let visible = visibleCharacterRange(of: tv, in: tv.string) {

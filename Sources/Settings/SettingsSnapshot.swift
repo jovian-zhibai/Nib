@@ -16,6 +16,10 @@ import Foundation
 struct SettingsSnapshot: Equatable {
     var appearance: String
     var syntaxTheme: String
+    var fontName: String
+    var fontSize: Double
+    var wordWrap: Bool
+    var showLineNumbers: Bool
     var clipboardViewMode: String
     var clipboardPreviewLines: Int
     var clipboardFontSize: Double
@@ -24,6 +28,10 @@ struct SettingsSnapshot: Equatable {
     init(_ settings: SettingsStore = .shared) {
         appearance = settings.appearanceOverride
         syntaxTheme = settings.syntaxTheme
+        fontName = settings.editorFontName
+        fontSize = settings.editorFontSize
+        wordWrap = settings.wordWrap
+        showLineNumbers = settings.showLineNumbers
         clipboardViewMode = settings.clipboardViewMode
         clipboardPreviewLines = settings.clipboardPreviewLines
         clipboardFontSize = settings.clipboardFontSize
@@ -35,6 +43,17 @@ struct SettingsSnapshot: Equatable {
     func requiresThemeRefresh(from previous: SettingsSnapshot?) -> Bool {
         guard let previous else { return true }
         return appearance != previous.appearance || syntaxTheme != previous.syntaxTheme
+    }
+
+    /// Font, wrap and gutter changed: the editor has to be re-measured. A theme
+    /// switch does not need any of it, and the re-measure was the expensive half
+    /// of the pass on a long document.
+    func requiresLayoutRefresh(from previous: SettingsSnapshot?) -> Bool {
+        guard let previous else { return true }
+        return fontName != previous.fontName
+            || fontSize != previous.fontSize
+            || wordWrap != previous.wordWrap
+            || showLineNumbers != previous.showLineNumbers
     }
 
     /// The clipboard grid lays out its cards from these, so a change has to

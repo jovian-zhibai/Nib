@@ -4,6 +4,9 @@ import Bonsplit
 final class MarkdownPreviewManager {
     private var previewingTabs: Set<TabID> = []
     private var htmlCache: [TabID: String] = [:]
+    /// The Markdown each cached document was rendered from, so a theme change
+    /// can tell "only the colours moved" from "the text moved too".
+    private var contentCache: [TabID: String] = [:]
     private var debounceWork: [TabID: DispatchWorkItem] = [:]
 
     func isActive(for tabID: TabID) -> Bool {
@@ -60,10 +63,23 @@ final class MarkdownPreviewManager {
     }
 
     /// Re-render all active previews (e.g. after settings/theme change).
+    /// Re-colour every active preview for a new theme.
+    ///
+    /// A theme change touches only the head — the rendered body is theme-free —
+    /// so when the content has not moved since the last render this swaps the
+    /// head and keeps the body, instead of re-lexing and re-rendering a document
+    /// nobody edited. On a 156 KB file that is the difference between a 2.8 s
+    /// stall and a string splice.
     func renderAll(tabs: [(id: TabID, content: String, fileURL: URL?)], theme: EditorTheme, onChange: (() -> Void)? = nil) {
         var didRender = false
         for tab in tabs where previewingTabs.contains(tab.id) {
-            render(for: tab.id, content: tab.content, fileURL: tab.fileURL, theme: theme)
+            if contentCache[tab.id] == tab.content,
+               let cached = htmlCache[tab.id],
+               let rethemed = MarkdownRenderer.shared.retheme(cached, theme: theme) {
+                htmlCache[tab.id] = rethemed
+            } else {
+                render(for: tab.id, content: tab.content, fileURL: tab.fileURL, theme: theme)
+            }
             didRender = true
         }
         if didRender { onChange?() }
@@ -73,6 +89,7 @@ final class MarkdownPreviewManager {
     func removeTab(_ tabID: TabID) {
         previewingTabs.remove(tabID)
         htmlCache.removeValue(forKey: tabID)
+        contentCache.removeValue(forKey: tabID)
     }
 
     /// Exit preview if language changed away from markdown.
@@ -82,6 +99,7 @@ final class MarkdownPreviewManager {
         guard language != "markdown", previewingTabs.contains(tabID) else { return false }
         previewingTabs.remove(tabID)
         htmlCache.removeValue(forKey: tabID)
+        contentCache.removeValue(forKey: tabID)
         return true
     }
 
@@ -94,5 +112,6 @@ final class MarkdownPreviewManager {
             html: raw,
             baseDirectory: fileURL?.deletingLastPathComponent()
         )
+        contentCache[tabID] = content
     }
 }

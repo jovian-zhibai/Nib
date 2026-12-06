@@ -60,7 +60,7 @@ class MarkdownRenderer {
 
     func render(markdown: String, theme: EditorTheme) -> String {
         guard let ctx = ensureLoaded() else {
-            return wrapHTML(body: "<p>Failed to load markdown renderer</p>", syntaxCSS: "", theme: theme)
+            return documentShell(body: "<p>Failed to load markdown renderer</p>", syntaxCSS: "", theme: theme)
         }
 
         // Front matter is stripped before parsing, but the anchors we stamp into
@@ -69,29 +69,89 @@ class MarkdownRenderer {
         let source = stripFrontmatter(markdown)
         let frontMatterOffset = markdown.utf16.count - source.utf16.count
 
-        // Escape markdown for JavaScript string
-        let escaped = Self.escapeForJavaScript(source)
-
-        let result = ctx.evaluateScript("marked.parse(`\(escaped)`)")
-        let html = result?.toString() ?? ""
+        // One lex feeds both the HTML and the block offsets. Lexing the same
+        // document a second time for the offsets cost as much as the render
+        // itself on a long file (1.4 s of 2.8 s for a 156 KB document).
+        let rendered = renderSource(source, ctx: ctx, baseOffset: frontMatterOffset)
 
         // Load the current syntax CSS for code blocks
         let syntaxCSS = loadSyntaxCSS(isDark: theme.isDark)
 
         // Apply highlight.js to code blocks client-side via post-processing
-        let highlightedHTML = highlightCodeBlocks(html: html, ctx: ctx)
-
-        let anchors = sourceAnchors(for: source, ctx: ctx, baseOffset: frontMatterOffset)
+        let highlightedHTML = highlightCodeBlocks(html: rendered.html, ctx: ctx)
 
         // Stamp every top-level block with `data-src` (character offset in the
         // document) and give headings a sequential id so the outline panel can
         // scroll the rendered preview to the matching heading.
-        let body = MarkdownHTMLDecorator.decorate(html: highlightedHTML, anchors: anchors)
+        let body = MarkdownHTMLDecorator.decorate(html: highlightedHTML, anchors: rendered.anchors)
 
-        return wrapHTML(body: body, syntaxCSS: syntaxCSS, theme: theme)
+        return documentShell(body: body, syntaxCSS: syntaxCSS, theme: theme)
+    }
+
+    /// Swap the colour layer of an already-rendered preview.
+    ///
+    /// Nothing in the body depends on the theme: colours live in the inline
+    /// stylesheet and the palette values in the head, and the decorator stamps
+    /// only offsets and ids. Re-rendering a long document to change colour
+    /// therefore re-lexes it twice for a body that comes out identical, which is
+    /// what made an appearance switch take seconds. This keeps the body byte for
+    /// byte and rebuilds only the head.
+    ///
+    /// Returns nil when the input is not a document this renderer produced.
+    func retheme(_ document: String, theme: EditorTheme) -> String? {
+        guard let bodyStart = document.range(of: "<body>"),
+              let bodyEnd = document.range(of: "</body>", options: .backwards),
+              bodyStart.upperBound <= bodyEnd.lowerBound
+        else { return nil }
+
+        let body = document[bodyStart.upperBound..<bodyEnd.lowerBound]
+            .trimmingCharacters(in: .newlines)
+        return documentShell(body: body, syntaxCSS: loadSyntaxCSS(isDark: theme.isDark), theme: theme)
+    }
+
+    private struct RenderedSource {
+        let html: String
+        let anchors: [MarkdownHTMLDecorator.BlockAnchor]
+    }
+
+    /// Lex once, then ask marked to render those exact tokens.
+    private func renderSource(_ source: String, ctx: JSContext, baseOffset: Int) -> RenderedSource {
+        let escaped = Self.escapeForJavaScript(source)
+        let script = """
+        (function(){
+            var tokens = marked.lexer(`\(escaped)`);
+            var anchors = [];
+            var pos = 0;
+            for (var i = 0; i < tokens.length; i++) {
+                var t = tokens[i];
+                if (t.type !== 'space' && t.type !== 'def') anchors.push([pos, t.type]);
+                pos += t.raw.length;
+            }
+            return JSON.stringify({ html: marked.parser(tokens), anchors: anchors });
+        })()
+        """
+
+        guard let json = ctx.evaluateScript(script)?.toString(),
+              let data = json.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let html = object["html"] as? String
+        else { return RenderedSource(html: "", anchors: []) }
+
+        let rawAnchors = object["anchors"] as? [[Any]] ?? []
+        let anchors: [MarkdownHTMLDecorator.BlockAnchor] = rawAnchors.compactMap { pair in
+            guard pair.count == 2,
+                  let offset = (pair[0] as? NSNumber)?.intValue,
+                  let kind = pair[1] as? String
+            else { return nil }
+            return MarkdownHTMLDecorator.BlockAnchor(offset: offset + baseOffset, kind: kind)
+        }
+        return RenderedSource(html: html, anchors: anchors)
     }
 
     /// Character offsets of every top-level block, in document order.
+    ///
+    /// Lexing only: this runs after every edit made in the preview, where the
+    /// HTML is already on screen and all that is missing is the offsets.
     ///
     /// The preview stamps these into `data-src` when it renders. After the user
     /// edits the rendered document, the DOM no longer matches the old offsets,
@@ -180,7 +240,10 @@ class MarkdownRenderer {
         return css
     }
 
-    private func wrapHTML(body: String, syntaxCSS: String, theme: EditorTheme) -> String {
+    /// Everything from `<!DOCTYPE html>` to the closing `</body>`, with
+    /// `body` in between. Split out so a theme change can rebuild the head and
+    /// keep the body instead of re-rendering the document.
+    private func documentShell(body: String, syntaxCSS: String, theme: EditorTheme) -> String {
         let bg = hexString(theme.background)
         let fg = hexString(theme.foreground)
         let linkColor = hexString(theme.linkColor)

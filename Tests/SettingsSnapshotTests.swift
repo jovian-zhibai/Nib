@@ -116,4 +116,32 @@ final class SettingsSnapshotTests: XCTestCase {
         // monitoring, leave the workspace); it is not a repaint decision.
         XCTAssertEqual(before, after)
     }
+
+    /// A theme switch must not re-measure the editor: font, wrap and gutter are
+    /// untouched, and re-measuring every paragraph was the expensive half of a
+    /// pass on a long document.
+    func testThemeChangeIsNotALayoutChange() {
+        let before = SettingsSnapshot(store)
+        store.appearanceOverride = before.appearance == "dark" ? "light" : "dark"
+        let after = SettingsSnapshot(store)
+
+        XCTAssertTrue(after.requiresThemeRefresh(from: before))
+        XCTAssertFalse(after.requiresLayoutRefresh(from: before))
+    }
+
+    func testFontAndWrapChangesAreLayoutChanges() {
+        let before = SettingsSnapshot(store)
+        store.editorFontSize = before.fontSize + 2
+        XCTAssertTrue(SettingsSnapshot(store).requiresLayoutRefresh(from: before))
+
+        let beforeWrap = SettingsSnapshot(store)
+        store.wordWrap.toggle()
+        let afterWrap = SettingsSnapshot(store)
+        XCTAssertTrue(afterWrap.requiresLayoutRefresh(from: beforeWrap))
+        XCTAssertFalse(afterWrap.requiresThemeRefresh(from: beforeWrap))
+    }
+
+    func testFirstApplyIsALayoutChange() {
+        XCTAssertTrue(SettingsSnapshot(store).requiresLayoutRefresh(from: nil))
+    }
 }
