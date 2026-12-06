@@ -77,6 +77,8 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
             }
         }
 
+        textView?.needsDisplay = true
+
         lastAppearance = nil
         // The cached window belongs to the theme that just went away; without
         // this a large document would keep the old colours until it scrolled.

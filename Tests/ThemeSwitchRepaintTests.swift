@@ -120,4 +120,29 @@ final class ThemeSwitchRepaintTests: XCTestCase {
 
         XCTAssertEqual(countStaleCharacters(), 0)
     }
+
+    /// The model can be right while the pixels are stale: the theme pass no
+    /// longer re-indents the document, and that pass used to be what forced the
+    /// text view to redraw. A tab that was not on screen therefore kept painting
+    /// the previous palette — two themes in one window.
+    func testThemeSwitchMarksTheEditorForRedraw() {
+        makeEditor(with: "let x = 1\n")
+        textView.needsDisplay = false
+
+        SettingsStore.shared.appearanceOverride = "dark"
+        coordinator.updateTheme(immediatePaint: true, rehighlightNow: false)
+
+        XCTAssertTrue(textView.needsDisplay, "a theme change must repaint the editor, not just its storage")
+    }
+
+    /// Same for the deferred path used by tabs that are not on screen.
+    func testThemeSwitchMarksAHiddenEditorForRedraw() {
+        makeEditor(with: "let x = 1\n")
+        textView.needsDisplay = false
+
+        SettingsStore.shared.appearanceOverride = "dark"
+        coordinator.updateTheme(immediatePaint: false, rehighlightNow: false)
+
+        XCTAssertTrue(textView.needsDisplay, "a hidden tab still has to repaint on the next display")
+    }
 }

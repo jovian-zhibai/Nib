@@ -1446,6 +1446,13 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
             EditorStateFactory.applySpellChecking(textView: state.textView, language: state.highlightCoordinator.language, settings: settings)
 
             EditorStateFactory.applyTheme(textView: state.textView, gutter: state.gutterView, coordinator: state.highlightCoordinator)
+            // The theme pass no longer re-indents the document, and that pass
+            // used to be what forced the text view to redraw. Ask for the repaint
+            // explicitly, or a tab can keep painting the previous palette: the
+            // model is right, the pixels are stale, and the window ends up with
+            // two themes in it.
+            state.textView.needsDisplay = true
+            state.textView.enclosingScrollView?.contentView.needsDisplay = true
             state.gutterView.needsDisplay = true
         }
 
