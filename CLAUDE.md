@@ -15,7 +15,7 @@ Always run `xcodegen generate` after changing `project.yml` or adding/removing s
 ## Project structure
 
 - `Sources/` – app code (App, Editor, Clipboard, Settings, Hotkey, Resources)
-- `Tests/` – unit tests (295 tests)
+- `Tests/` – unit tests (457 tests); keep the count in step with `xcodebuild test`
 - `Packages/Bonsplit/` – local Swift package for split panes and tab bar
 - `scripts/` – build scripts
 - `project.yml` – XcodeGen project definition
@@ -37,8 +37,8 @@ After adding new strings:
 ## Distribution
 
 Two schemes from one codebase:
-- `nib` (Debug/Release) – direct/DMG with `nib-direct.entitlements`
-- `nib-appstore` (Debug-AppStore/Release-AppStore) – App Store with `nib.entitlements`, sets `APPSTORE` compilation condition
+- `Nib` (Debug/Release) – direct/DMG with `nib-direct.entitlements`
+- `NibAppStore` (Debug-AppStore/Release-AppStore) – App Store with `nib.entitlements`, sets `APPSTORE` compilation condition
 
 ## Conventions
 

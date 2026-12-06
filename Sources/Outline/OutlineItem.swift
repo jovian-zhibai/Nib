@@ -131,19 +131,6 @@ extension OutlineItem.Kind {
         case .separator: "minus"
         }
     }
-
-    var label: String {
-        switch self {
-        case .container: "容器"
-        case .value: "值"
-        case .function: "函数"
-        case .title: "标题"
-        case .heading(let level?): "标题 \(level)"
-        case .heading(nil): "标题"
-        case .mark: "标记"
-        case .separator: "分隔线"
-        }
-    }
 }
 
 extension BidirectionalCollection<OutlineItem> {
