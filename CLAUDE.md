@@ -15,7 +15,7 @@ Always run `xcodegen generate` after changing `project.yml` or adding/removing s
 ## Project structure
 
 - `Sources/` – app code (App, Editor, Clipboard, Settings, Hotkey, Resources)
-- `Tests/` – unit tests (492 tests); keep the count in step with `xcodebuild test`
+- `Tests/` – unit tests (493 tests); keep the count in step with `xcodebuild test`
 - `Packages/Bonsplit/` – local Swift package for split panes and tab bar
 - `scripts/` – build scripts
 - `project.yml` – XcodeGen project definition

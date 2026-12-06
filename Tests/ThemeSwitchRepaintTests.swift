@@ -161,4 +161,22 @@ final class ThemeSwitchRepaintTests: XCTestCase {
         coordinator.prepareForDisplay()
         XCTAssertEqual(countStaleCharacters(), 0, "showing the tab must clear the old palette")
     }
+
+    /// Switching to a tab that is already up to date must not strip its colours.
+    /// It used to: `prepareForDisplay` repainted the base colour unconditionally,
+    /// and the highlight pass then found nothing to do and returned, so the
+    /// document came back plain after every tab switch.
+    func testPreparingAnUpToDateTabLeavesItsColoursAlone() {
+        makeEditor(with: "let answer = 42\n")
+        coordinator.updateTheme(immediatePaint: true, rehighlightNow: true)
+
+        let tokenColour = NSColor(srgbRed: 0.75, green: 0.31, blue: 0.06, alpha: 1)
+        let range = (textView.string as NSString).range(of: "42")
+        textView.textStorage?.addAttribute(.foregroundColor, value: tokenColour, range: range)
+
+        coordinator.prepareForDisplay()
+
+        let after = textView.textStorage?.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor
+        XCTAssertEqual(after, tokenColour, "an up-to-date tab must keep its token colours")
+    }
 }

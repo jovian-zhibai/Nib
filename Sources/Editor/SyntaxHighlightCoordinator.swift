@@ -26,6 +26,12 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
     /// For large documents, the window that was highlighted last. Used to skip
     /// re-highlighting when a scroll stays inside what is already coloured.
     private var lastHighlightedRange: NSRange?
+    /// Set when the theme changed while this tab was off screen, so its colours
+    /// are known to be behind. `prepareForDisplay` only repaints when this is
+    /// true — repainting unconditionally wiped the token colours of a tab that
+    /// was already up to date, and the highlight pass then had nothing to do and
+    /// returned early, leaving the document plain.
+    private var needsPaletteRefresh = false
     private var scrollObserver: Any?
     private var scrollRefresh: DispatchWorkItem?
 
@@ -74,6 +80,7 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         // The cached window belongs to the theme that just went away; without
         // this a large document would keep the old colours until it scrolled.
         lastHighlightedRange = nil
+        needsPaletteRefresh = !rehighlightNow
         guard rehighlightNow else { return }
         rehighlight(refreshingLayout: false)
     }
@@ -103,8 +110,16 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
 
     /// Bring a tab up to date just before it appears: base colour everywhere,
     /// then the highlight pass for the part that is about to be drawn.
+    ///
+    /// Does nothing when the tab already carries the current palette — the
+    /// common case of simply switching between tabs.
     func prepareForDisplay() {
-        paintBaseAttributes()
+        if needsPaletteRefresh {
+            needsPaletteRefresh = false
+            lastAppearance = nil
+            lastHighlightedRange = nil
+            paintBaseAttributes()
+        }
         scheduleHighlightIfNeeded()
     }
 
