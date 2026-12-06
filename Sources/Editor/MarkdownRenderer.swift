@@ -192,6 +192,19 @@ class MarkdownRenderer {
         <html>
         <head>
         <meta charset="utf-8">
+        <!--
+          The document is untrusted Markdown. Scripts are already off at the
+          web-view level (`allowsContentJavaScript`); this policy makes the rest
+          of the page inert as well: nothing may be fetched (no remote image, no
+          font, no frame), and the only resources allowed are the ones the
+          renderer itself produces — inline styles and inlined `data:` images.
+
+          The app's own helpers are not affected: `WKUserScript` and
+          `evaluateJavaScript` are executed by the app, not by the page, so no
+          `script-src` allowance is needed here. Adding one would re-open
+          exactly the hole this closes.
+        -->
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
         \(syntaxCSS)

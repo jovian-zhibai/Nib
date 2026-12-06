@@ -125,8 +125,8 @@ enum SelfCheck {
                                             let after = coordinator.debugActiveText()
                                             report["after"] = after
                                             let before = report["before"] as? String ?? ""
-                                            report["roundTripOK"] = after.contains("NIB-ROUNDTRIP")
-                                                && !before.contains("NIB-ROUNDTRIP")
+                                            report["roundTripOK"] = after.contains("NIB-LISTEDIT")
+                                                && !before.contains("NIB-LISTEDIT")
                                             write(report)
                                             if stage == "preview" {
                                                 NSApp.terminate(nil)

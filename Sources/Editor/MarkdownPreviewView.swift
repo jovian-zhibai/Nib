@@ -108,8 +108,26 @@ struct MarkdownPreviewView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.preferences.isElementFullscreenEnabled = false
+
+        // Untrusted Markdown is rendered in this web view, so nothing that came
+        // in with the document may execute: no `<script>`, no `onerror`, no
+        // `javascript:` URL. `allowsContentJavaScript` turns off page scripts
+        // and inline handlers while leaving the app's own injection alone —
+        // `evaluateJavaScript` and `WKUserScript` are not affected by it.
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+
         config.userContentController.add(context.coordinator, name: MarkdownSyncBridge.handlerName)
         config.userContentController.add(context.coordinator, name: Coordinator.editHandlerName)
+
+        // Injection runs from user scripts rather than only after `didFinish`:
+        // user scripts are app-provided and therefore still execute with page
+        // scripts switched off, and they are installed before the first paint
+        // instead of after the whole document has loaded.
+        for source in [Coordinator.editScript, Coordinator.syncScript] {
+            config.userContentController.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+            )
+        }
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -237,13 +255,23 @@ struct MarkdownPreviewView: NSViewRepresentable {
         private weak var webView: WKWebView?
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            if navigationAction.navigationType == .linkActivated,
-               let url = navigationAction.request.url {
+            let kind: PreviewNavigationKind
+            switch navigationAction.navigationType {
+            case .linkActivated: kind = .linkClick
+            case .other: kind = .initialLoad
+            default: kind = .other
+            }
+
+            switch PreviewNavigationPolicy.action(for: navigationAction.request.url, kind: kind) {
+            case .allowInPage:
+                decisionHandler(.allow)
+            case .openExternally(let url):
                 NSWorkspace.shared.open(url)
                 decisionHandler(.cancel)
-                return
+            case .block:
+                dlog("[Preview] Blocked navigation: %@", navigationAction.request.url?.absoluteString ?? "nil")
+                decisionHandler(.cancel)
             }
-            decisionHandler(.allow)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -294,7 +322,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
         /// paragraphs, lists, quotes, fences, tables, rules and inline marks.
         /// Anything it does not recognise degrades to its text, never to raw
         /// HTML, which keeps the Markdown source valid.
-        private static let editScript = #"""
+        fileprivate static let editScript = #"""
         (function(){
           if (window.__nibEditInstalled) { return; }
           window.__nibEditInstalled = true;
@@ -604,7 +632,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
 
         /// Installed into the preview page: maps a character offset in the
         /// Markdown source to a scroll position, and reports the reverse.
-        private static let syncScript = """
+        fileprivate static let syncScript = """
         (function(){
           if (window.__nibInstalled) { if (window.__nibCollect) window.__nibCollect(); return; }
           window.__nibInstalled = true;
