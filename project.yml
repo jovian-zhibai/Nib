@@ -71,7 +71,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # The standard About panel reads this key; without it the panel shows a
         # version and an app name and then nothing where the licence line goes.
-        NSHumanReadableCopyright: Copyright © 2026 Jovian-zhibai. All rights reserved.
+        NSHumanReadableCopyright: Copyright © 2026 Jovian-zhibai. Released under the MIT License.
         NSPrincipalClass: NSApplication
         LSApplicationCategoryType: public.app-category.productivity
         ITSAppUsesNonExemptEncryption: false
@@ -89,8 +89,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.jovianzhibai.nib
         PRODUCT_NAME: Nib
         PRODUCT_MODULE_NAME: NibCore
-        MARKETING_VERSION: "1.0.2"
-        CURRENT_PROJECT_VERSION: "100002"
+        MARKETING_VERSION: "1.0.3"
+        CURRENT_PROJECT_VERSION: "100003"
         CODE_SIGN_ENTITLEMENTS: Sources/nib.entitlements
         CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION: true
         SWIFT_EMIT_LOC_STRINGS: "YES"

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.3
+
+Fixes:
+- Markdown 预览不再执行文档里的脚本。以前一个不受信任的 `.md` 文件可以在预览里运行 JavaScript，借助预览与编辑器之间的通道改写你的原文，还能通过链接打开本机的程序。现在预览关闭了页面脚本，文档自带的 `<script>` 和内联事件处理器都不会执行；能离开应用的只有读者亲自点击的 `http` / `https` / `mailto` 链接，其他协议一律取消。渲染出的页面还带一条内容安全策略：除内联样式、内联图片和 `https` 图片外不允许加载任何外部资源（`http` 图片不加载）
+- 发布流程先跑测试再出包：测试失败不会生成 DMG
+- 发布说明改为取自 CHANGELOG 里对应版本的段落，不再是自动生成的提交列表
+- 关于面板的版权行改为 "Released under the MIT License"，与 MIT 许可一致；README 补充了上游作者致谢
+- README 的发布示例改为通用写法（`vX.Y.Z`），功能列表和快捷键表补上 ⌘K 命令面板
+- 澄清 1.0.0 里的 iCloud 同步只在 App Store 版本可用（DMG 版没有 iCloud 权限）
+- 清理了源码里依赖上游历史的注释（旧版本号、旧提交号），改为说明机制本身
+
 ## 1.0.2
 
 No user-facing changes — a maintenance release that keeps the repository honest.
