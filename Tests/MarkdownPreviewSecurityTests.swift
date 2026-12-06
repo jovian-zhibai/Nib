@@ -28,8 +28,34 @@ final class MarkdownPreviewSecurityTests: XCTestCase {
         XCTAssertNotNil(policy, "the preview must ship a CSP")
         guard let policy else { return }
         XCTAssertTrue(policy.contains("default-src 'none'"), policy)
-        XCTAssertTrue(policy.contains("img-src data:"), policy)
         XCTAssertTrue(policy.contains("style-src 'unsafe-inline'"), policy)
+    }
+
+    /// The exact allow-list, pinned: a later edit that quietly widens it (an
+    /// `http:`, a `*`, a `script-src`) has to change this test to pass.
+    func testImageSourcesArePinnedToDataAndHTTPS() {
+        let html = render("![remote](https://example.com/a.png)\n")
+        let policy = contentSecurityPolicy(in: html) ?? ""
+
+        XCTAssertTrue(policy.contains("img-src data: https:"), policy)
+        XCTAssertFalse(policy.contains("img-src data: http:"), "http images must stay blocked: \(policy)")
+        XCTAssertFalse(policy.contains("img-src *"), policy)
+        XCTAssertFalse(policy.contains("http://"), policy)
+    }
+
+    /// Highlighting is done by the renderer, in the app's own JSContext, and
+    /// arrives as plain HTML plus an inline `<style>`. That is why switching
+    /// page scripts off cannot break it — pinned here so a future move of the
+    /// highlighting into the page is a deliberate decision.
+    func testCodeIsHighlightedBeforeThePageSeesIt() {
+        let html = render("""
+        ```swift
+        let answer = 42
+        ```
+        """)
+
+        XCTAssertTrue(html.contains("hljs"), "expected highlight.js output in the rendered HTML")
+        XCTAssertTrue(html.contains("class=\"hljs-"), "expected highlighted spans, got: \(html.suffix(400))")
     }
 
     /// The policy has to survive a document that tries to fight it, and it must
