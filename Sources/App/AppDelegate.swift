@@ -584,9 +584,26 @@ installTabSwitchMonitor()
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// The appearance the app's own windows should wear. `appearanceOverride`
+    /// can force light or dark, so a window that inherits the *system* appearance
+    /// can end up the other way round from the editor it belongs to.
+    private var themeAppearance: NSAppearance? {
+        let theme = EditorTheme.current(for: SettingsStore.shared.appearanceOverride)
+        return NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+    }
+
     private func applyWindowAppearance() {
         let theme = EditorTheme.current(for: SettingsStore.shared.appearanceOverride)
-        editorWindow?.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+        editorWindow?.appearance = themeAppearance
+        // The settings window is a separate window; leaving it on the system
+        // appearance made it light while the editor was dark. Its content is
+        // hosted SwiftUI, which does not repaint on a bare appearance change
+        // once the window is on screen, so ask for the redraw too.
+        if let settings = settingsWindow {
+            settings.appearance = themeAppearance
+            settings.contentView?.needsDisplay = true
+            settings.displayIfNeeded()
+        }
 
         // Window, tab bar and separators all come from one palette, so switching
         // syntax themes can no longer leave the chrome on a different temperature.
@@ -870,6 +887,7 @@ installTabSwitchMonitor()
             defer: false
         )
         window.title = String(localized: "settings.title", defaultValue: "Nib settings")
+        window.appearance = themeAppearance
         window.contentViewController = hostingController
         window.minSize = NSSize(width: 760, height: 520)
         window.isReleasedWhenClosed = false
