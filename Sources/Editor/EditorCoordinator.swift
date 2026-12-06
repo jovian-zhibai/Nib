@@ -1437,8 +1437,12 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
             state.highlightCoordinator.font = font
             // Not free to skip: the highlight pass is what re-applies list
             // markers, link colouring and letter spacing.
+            // The base repaint runs for every tab: a hidden tab still has to be
+            // in the new palette when it is shown, and leaving it on the old one
+            // is what made the colours look like blocks of two themes. Only the
+            // expensive highlight pass is limited to what is on screen.
             let isVisible = visibleTabs.contains(bonsplitID)
-            state.highlightCoordinator.updateTheme(immediatePaint: isVisible, rehighlightNow: isVisible)
+            state.highlightCoordinator.updateTheme(immediatePaint: true, rehighlightNow: isVisible)
             EditorStateFactory.applySpellChecking(textView: state.textView, language: state.highlightCoordinator.language, settings: settings)
 
             EditorStateFactory.applyTheme(textView: state.textView, gutter: state.gutterView, coordinator: state.highlightCoordinator)

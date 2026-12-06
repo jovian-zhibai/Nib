@@ -54,28 +54,25 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         theme = EditorTheme.current(for: SettingsStore.shared.appearanceOverride)
         applyTheme()
 
-        // Immediately replace stale per-character background/foreground attributes
-        // so the editor doesn't flash the old theme while async rehighlight runs.
+        // Immediately replace stale per-character background/foreground
+        // attributes so the editor does not flash the old theme while the async
+        // highlight pass runs.
         //
-        // Rewriting attributes across a megabyte of text is the difference
-        // between a switch that feels instant and one that stalls, so only the
-        // visible window is repainted here — the same window `rehighlight()`
-        // colours, and the only one the user is looking at.
+        // This covers the *whole* document, never just the visible window. The
+        // highlight pass is windowed on large files, so repainting a window here
+        // left everything outside it wearing the previous theme's token colours:
+        // scroll a little and the document came apart into blocks of two
+        // different palettes. Resetting the base colour everywhere is one linear
+        // attribute pass — cheap next to the pass it is standing in for — and it
+        // leaves the file uniformly coloured until the highlighter comes back
+        // for each window.
         if immediatePaint, let tv = textView, let storage = tv.textStorage {
             let len = storage.length
             if len > 0 {
-                // Small documents are cheaper to rewrite whole than to measure:
-                // asking for the visible range forces a layout pass, which cost
-                // more than the rewrite it was meant to save. Large ones still
-                // get the window only — `rehighlight()` covers the rest.
-                var range = NSRange(location: 0, length: len)
-                if len > Self.fullHighlightLimit,
-                   let visible = visibleCharacterRange(of: tv, in: tv.string) {
-                    range = visible
-                }
+                let full = NSRange(location: 0, length: len)
                 storage.beginEditing()
-                storage.removeAttribute(.backgroundColor, range: range)
-                storage.addAttribute(.foregroundColor, value: theme.foreground, range: range)
+                storage.removeAttribute(.backgroundColor, range: full)
+                storage.addAttribute(.foregroundColor, value: theme.foreground, range: full)
                 storage.endEditing()
             }
         }
