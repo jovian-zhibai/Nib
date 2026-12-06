@@ -213,11 +213,6 @@ installTabSwitchMonitor()
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                // Hold the window's drawing until this turn is over: the editor
-                // recolours in the same turn now, and flushing halfway through
-                // would paint the chrome in the new palette over a body still in
-                // the old one.
-                self.editorWindow?.disableScreenUpdatesUntilFlush()
                 self.applyWindowAppearance()
                 self.updateDockVisibility()
                 self.updateMenuBarVisibility()

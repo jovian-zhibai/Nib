@@ -145,4 +145,20 @@ final class ThemeSwitchRepaintTests: XCTestCase {
 
         XCTAssertTrue(textView.needsDisplay, "a hidden tab still has to repaint on the next display")
     }
+
+    /// A hidden tab does not pay for the switch; it is brought up to date when it
+    /// is about to be shown. That keeps the cost of a switch independent of how
+    /// many files are open — a dozen tabs used to mean a dozen full passes.
+    func testHiddenTabIsRepaintedWhenItIsPreparedForDisplay() {
+        makeEditor(with: document())
+        paintEverythingStale()
+
+        SettingsStore.shared.appearanceOverride = "dark"
+        coordinator.updateTheme(immediatePaint: false, rehighlightNow: false)
+
+        XCTAssertGreaterThan(countStaleCharacters(), 0, "a hidden tab should not pay for the switch")
+
+        coordinator.prepareForDisplay()
+        XCTAssertEqual(countStaleCharacters(), 0, "showing the tab must clear the old palette")
+    }
 }

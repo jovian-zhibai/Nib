@@ -66,16 +66,7 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
         // attribute pass — cheap next to the pass it is standing in for — and it
         // leaves the file uniformly coloured until the highlighter comes back
         // for each window.
-        if immediatePaint, let tv = textView, let storage = tv.textStorage {
-            let len = storage.length
-            if len > 0 {
-                let full = NSRange(location: 0, length: len)
-                storage.beginEditing()
-                storage.removeAttribute(.backgroundColor, range: full)
-                storage.addAttribute(.foregroundColor, value: theme.foreground, range: full)
-                storage.endEditing()
-            }
-        }
+        if immediatePaint { paintBaseAttributes() }
 
         textView?.needsDisplay = true
 
@@ -90,6 +81,32 @@ class SyntaxHighlightCoordinator: NSObject, NSTextViewDelegate {
     /// The theme currently loaded into the shared highlight.js context.
     /// Read and written only inside `highlightQueue.sync` in `applyTheme()`.
     private static var loadedThemeName: String?
+
+    /// Reset every character to the new theme's base colour.
+    ///
+    /// One linear attribute pass over the whole document — the guarantee that no
+    /// character keeps the previous theme once a switch has happened. It is
+    /// proportional to document size, so it runs for the tab on screen and for
+    /// any tab the moment it is about to be shown, not for every open tab at
+    /// once: a switch should cost the same whether one file is open or ten.
+    func paintBaseAttributes() {
+        guard let tv = textView, let storage = tv.textStorage else { return }
+        let len = storage.length
+        guard len > 0 else { return }
+        let full = NSRange(location: 0, length: len)
+        storage.beginEditing()
+        storage.removeAttribute(.backgroundColor, range: full)
+        storage.addAttribute(.foregroundColor, value: theme.foreground, range: full)
+        storage.endEditing()
+        tv.needsDisplay = true
+    }
+
+    /// Bring a tab up to date just before it appears: base colour everywhere,
+    /// then the highlight pass for the part that is about to be drawn.
+    func prepareForDisplay() {
+        paintBaseAttributes()
+        scheduleHighlightIfNeeded()
+    }
 
     private func applyTheme() {
         let isDark = theme.isDark

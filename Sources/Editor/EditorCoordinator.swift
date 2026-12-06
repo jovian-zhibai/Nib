@@ -658,7 +658,7 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
         // nothing changed, so this costs nothing on an ordinary tab switch.
         if let focused = controller.focusedPaneId,
            let selected = controller.selectedTab(inPane: focused) {
-            highlighterForTab(selected.id)?.scheduleHighlightIfNeeded()
+            highlighterForTab(selected.id)?.prepareForDisplay()
         }
 
         NotificationCenter.default.post(name: Self.activeTabChanged, object: nil)
@@ -1457,12 +1457,13 @@ final class EditorCoordinator: BonsplitDelegate, @unchecked Sendable {
             state.highlightCoordinator.font = font
             // Not free to skip: the highlight pass is what re-applies list
             // markers, link colouring and letter spacing.
-            // The base repaint runs for every tab: a hidden tab still has to be
-            // in the new palette when it is shown, and leaving it on the old one
-            // is what made the colours look like blocks of two themes. Only the
-            // expensive highlight pass is limited to what is on screen.
+            // Only the tab on screen is repainted here. Every other tab is
+            // brought up to date by `prepareForDisplay` the moment it is shown,
+            // so the switch costs the same with one file open as with ten —
+            // before this, each tab paid a full-document pass and a dozen tabs
+            // turned a switch into a multi-second freeze.
             let isVisible = visibleTabs.contains(bonsplitID)
-            state.highlightCoordinator.updateTheme(immediatePaint: true, rehighlightNow: isVisible)
+            state.highlightCoordinator.updateTheme(immediatePaint: isVisible, rehighlightNow: isVisible)
             EditorStateFactory.applySpellChecking(textView: state.textView, language: state.highlightCoordinator.language, settings: settings)
 
             EditorStateFactory.applyTheme(textView: state.textView, gutter: state.gutterView, coordinator: state.highlightCoordinator)
