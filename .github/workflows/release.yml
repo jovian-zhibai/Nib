@@ -16,6 +16,17 @@ jobs:
       - name: Install xcodegen
         run: brew install xcodegen
 
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      # A tag is a promise that this commit is installable. Anyone can push one,
+      # so the suite runs here too: a failing test stops the DMG instead of
+      # shipping it and finding out afterwards.
+      - name: Run tests
+        run: >
+          xcodebuild test -scheme Nib -destination 'platform=macOS' -quiet
+          CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+
       - name: Build DMG
         run: bash scripts/build-release.sh
 
@@ -28,9 +39,27 @@ jobs:
 
       # The DMG is ad-hoc signed, so Gatekeeper asks for right-click → Open on a
       # fresh Mac. That is expected without a Developer ID certificate.
+      - name: Extract this version's changelog entry
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '
+            $0 ~ "^## " v "$" { inside = 1; next }
+            inside && /^## /      { exit }
+            inside                { print }
+          ' CHANGELOG.md > release-body.md
+          echo "--- release body ($VERSION) ---"
+          cat release-body.md
+          if [ ! -s release-body.md ]; then
+            # Never publish an empty release page: say what is missing so the
+            # next tag does not repeat it.
+            printf 'Nib %s — see CHANGELOG.md for details.\n' "$VERSION" > release-body.md
+            echo "::warning::CHANGELOG.md has no section for $VERSION"
+          fi
+
       - name: Attach DMG to the release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.dmg
-          generate_release_notes: true
+          body_path: release-body.md
